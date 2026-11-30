@@ -98,6 +98,7 @@ pub struct OverflowMap {
 	chain_ticks: BTreeMap<Pgno, u64>,
 	ticks: BTreeMap<u64, Pgno>,
 	next_tick: u64,
+	last_evicted_tick: u64,
 	cached_rows: usize,
 	/// The first page of every run of a cached chain, to its chain's head.
 	runs: BTreeMap<Pgno, Pgno>,
@@ -164,6 +165,14 @@ impl OverflowMap {
 
 	pub fn cached_rows(&self) -> usize {
 		self.cached_rows
+	}
+
+	pub(crate) fn cache_tick(&self) -> u64 {
+		self.next_tick
+	}
+
+	pub(crate) fn evicted_chain_newer_than(&self, tick: u64) -> bool {
+		self.last_evicted_tick > tick
 	}
 
 	/// Bytes this map holds in memory, roughly, for the process cache budget.
@@ -297,10 +306,11 @@ impl OverflowMap {
 
 	fn evict(&mut self) {
 		while self.cached_rows > ROW_CACHE_ROWS {
-			let Some((_, head)) = self.ticks.pop_first() else {
+			let Some((tick, head)) = self.ticks.pop_first() else {
 				break;
 			};
 			self.chain_ticks.remove(&head);
+			self.last_evicted_tick = tick;
 			self.forget_chain(head);
 			self.empty = false;
 		}

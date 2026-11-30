@@ -336,14 +336,18 @@ pub async fn plan_commit<S: Store>(
 	txid: u64,
 	budget: usize,
 ) -> Result<CommitPlan> {
+	let start_tick = prefetcher.map().cache_tick();
 	let mut previous: Option<Vec<Lookup>> = None;
 	for _ in 0..COMMIT_LOOKUP_ROUNDS {
 		let lookups = match prefetcher.plan_commit(builder, new_size, txid, budget) {
 			Ok(plan) => return Ok(plan),
 			Err(lookups) => lookups,
 		};
-		// The same lookups twice in a row resolved nothing, so more rounds would not either.
-		if previous.as_ref() == Some(&lookups) {
+		// If the cache has evicted a chain loaded by this commit, further lookups can
+		// cycle through the same chains even when consecutive batches differ.
+		if previous.as_ref() == Some(&lookups)
+			|| prefetcher.map().evicted_chain_newer_than(start_tick)
+		{
 			tracing::debug!(
 				"sqlite prefetch commit lookups made no progress; purging the overflow map"
 			);
