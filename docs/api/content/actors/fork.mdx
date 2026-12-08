@@ -65,6 +65,7 @@ The new actor, once its database copy finished. `actor.forked_from` names the so
 | `actor.key` | `string` | Actor key. Multi-part keys are joined with `/`, see [Actor Keys](/docs/api/actor-keys). |
 | `actor.namespace` | `string` | Name of the namespace the actor belongs to. |
 | `actor.pool` | `string` | Name of the node pool the actor runs in. |
+| `actor.node_key` | `string \| null` | Key of the node currently assigned to the actor, matching `key` in [List Nodes](/docs/api/pools/list-nodes). `null` when no assignment is available. Older engines and V2 actor responses may omit this field. |
 | `actor.create_ts` | `integer` | When the actor was created, in Unix milliseconds. |
 | `actor.start_ts` | `integer \| null` | When the actor first started. Not recorded, so always `null`. Deprecated. |
 | `actor.pending_allocation_ts` | `integer \| null` | When the actor started waiting for a node. Not recorded, so always `null`. An actor with no node to start on sleeps and retries instead of waiting. Deprecated. |
@@ -83,6 +84,7 @@ The new actor, once its database copy finished. `actor.forked_from` names the so
     "key": "my-key",
     "namespace": "my-namespace",
     "pool": "default",
+    "node_key": null,
     "create_ts": 1700000000000,
     "connectable_ts": null,
     "sleep_ts": null,

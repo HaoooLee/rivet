@@ -2994,10 +2994,10 @@ fn forked_from_json(actor: &wire::ActorData) -> Result<Value> {
 }
 
 /// An actor in main's public shape, in the namespace it was asked about. `phase` is the current
-/// incarnation's phase when the caller read it: a running actor lists when it became connectable
-/// and a sleeping one when it went to sleep, and either is null for a state written before the
-/// engine recorded them. v3 does not record when an actor first started, waited for an
-/// allocation or will next try one, so those fields are always null.
+/// incarnation's phase when the caller read it. An assigned actor lists its node key. A running
+/// actor lists when it became connectable and a sleeping one when it went to sleep, and either
+/// timestamp is null for a state written before the engine recorded it. v3 does not record when
+/// an actor first started, waited for an allocation or will next try one.
 pub fn actor_json(
 	actor: &wire::ActorData,
 	phase: Option<&wire::ActorPhase>,
@@ -3005,19 +3005,27 @@ pub fn actor_json(
 	destroy_unix_ms: Option<i64>,
 	lost_unix_ms: Option<i64>,
 ) -> Result<Value> {
-	let (connectable_unix_ms, sleep_unix_ms) = match phase {
-		Some(wire::ActorPhase::Running(running)) => (running.connectable_unix_ms, None),
-		Some(wire::ActorPhase::Sleeping(sleeping)) => (None, sleeping.sleep_unix_ms),
+	let (node_key, connectable_unix_ms, sleep_unix_ms) = match phase {
+		Some(wire::ActorPhase::Starting(starting)) => {
+			(Some(&*starting.allocation.envoy_key), None, None)
+		}
+		Some(wire::ActorPhase::Running(running)) => (
+			Some(&*running.allocation.envoy_key),
+			running.connectable_unix_ms,
+			None,
+		),
+		Some(wire::ActorPhase::Stopping(stopping)) => {
+			(Some(&*stopping.allocation.envoy_key), None, None)
+		}
+		Some(wire::ActorPhase::Sleeping(sleeping)) => (None, None, sleeping.sleep_unix_ms),
 		Some(
 			wire::ActorPhase::Initializing(_)
-			| wire::ActorPhase::Starting(_)
-			| wire::ActorPhase::Stopping(_)
 			| wire::ActorPhase::Destroying(_)
 			| wire::ActorPhase::Destroyed
 			| wire::ActorPhase::MigratingFromV2(_)
 			| wire::ActorPhase::DelegatedToV2,
 		)
-		| None => (None, None),
+		| None => (None, None, None),
 	};
 
 	Ok(json!({
@@ -3026,6 +3034,7 @@ pub fn actor_json(
 		"key": actor.key.as_deref().map(actor_key::to_slash).unwrap_or_default(),
 		"namespace": namespace,
 		"pool": actor.pool_name,
+		"node_key": node_key,
 		"create_ts": actor.create_unix_ms,
 		"start_ts": null,
 		"pending_allocation_ts": null,
@@ -3036,4 +3045,57 @@ pub fn actor_json(
 		"lost_ts": lost_unix_ms,
 		"forked_from": forked_from_json(actor)?,
 	}))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn actor_json_reports_the_allocated_node_key() -> Result<()> {
+		let actor = wire::ActorData {
+			actor_id: Id::nil().as_bytes().into(),
+			pool_name: "default".into(),
+			name: "counter".into(),
+			key: None,
+			input: None,
+			create_unix_ms: 0,
+			legacy_namespace: None,
+			forked_from: None,
+			legacy_moved_from: None,
+		};
+		let node_key = "worker-a";
+		let allocation = wire::ActorAllocation {
+			envoy_key: node_key.into(),
+			worker_id: vec![0; 16].into(),
+			connection_id: vec![0; 16].into(),
+		};
+		for phase in [
+			wire::ActorPhase::Starting(wire::Starting {
+				allocation: allocation.clone(),
+				delivery: wire::CommandDelivery::Sent,
+			}),
+			wire::ActorPhase::Running(wire::Running {
+				allocation: allocation.clone(),
+				connectable_unix_ms: Some(1),
+			}),
+			wire::ActorPhase::Stopping(wire::Stopping {
+				allocation,
+				delivery: wire::CommandDelivery::Sent,
+			}),
+		] {
+			let listed = actor_json(&actor, Some(&phase), "default", None, None)?;
+			assert_eq!(listed.get("node_key"), Some(&json!(node_key)));
+		}
+
+		let sleeping = wire::ActorPhase::Sleeping(wire::Sleeping {
+			wake_retries: 0,
+			sleep_unix_ms: Some(2),
+		});
+		for phase in [Some(&sleeping), None] {
+			let listed = actor_json(&actor, phase, "default", None, None)?;
+			assert_eq!(listed.get("node_key"), Some(&Value::Null));
+		}
+		Ok(())
+	}
 }

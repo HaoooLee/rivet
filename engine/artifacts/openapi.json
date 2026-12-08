@@ -3337,6 +3337,13 @@
             "type": "string",
             "description": "Name of the node pool the actor runs in."
           },
+          "node_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Key of the node currently assigned to the actor, matching `key` in [List Nodes](/docs/api/pools/list-nodes). `null` when no assignment is available. Older engines and V2 actor responses may omit this field."
+          },
           "create_ts": {
             "type": "integer",
             "format": "int64",
